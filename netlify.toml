@@ -1,0 +1,5 @@
+# Overrides the build settings configured in the Netlify UI ("make all"),
+# which failed because this repository has no Makefile.
+[build]
+  command = "echo 'No build step required'"
+  publish = "public"
