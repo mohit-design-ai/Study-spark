@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "Study Spark",
+  "short_name": "Study Spark",
+  "description": "AI study tutor, smart exam prep, flashcards, timetable, and Focus Room.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#101B3D",
+  "background_color": "#F1F3FA",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./maskable-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

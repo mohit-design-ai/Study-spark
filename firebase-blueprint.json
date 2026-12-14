@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student educational profile, subject list, availability preferences, focus preferences, and study progress summary.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "educationTrack": { "type": "string", "enum": ["intermediate", "custom"] },
+        "intermediateYear": { "type": "string", "enum": ["first_year", "second_year", ""] },
+        "intermediateStream": { "type": "string", "enum": ["MPC", "BiPC", "CEC", "MEC", "custom", ""] },
+        "customEducationType": { "type": "string", "maxLength": 100 },
+        "customLevel": { "type": "string", "maxLength": 100 },
+        "customCourseOrExam": { "type": "string", "maxLength": 120 },
+        "subjects": { "type": "array", "description": "Editable list of up to 20 subjects." },
+        "difficultSubjects": { "type": "array", "description": "Subset of subjects needing extra revision time." },
+        "availableWindows": { "type": "array", "description": "Preferred daily study windows." },
+        "unavailableWindows": { "type": "array", "description": "School, college, or tuition busy windows." },
+        "preferredSessionMinutes": { "type": "number" },
+        "dailyGoalMinutes": { "type": "number" },
+        "examDates": { "type": "array", "description": "Optional subject exam target dates." },
+        "focusSettings": { "type": "object", "description": "Focus Room and welcome-back reminder preferences." },
+        "progress": { "type": "object", "description": "Cumulative focus minutes, completed sessions, comebacks, and waypoints." },
+        "setupCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "educationTrack",
+        "intermediateYear",
+        "intermediateStream",
+        "customEducationType",
+        "customLevel",
+        "customCourseOrExam",
+        "subjects",
+        "difficultSubjects",
+        "availableWindows",
+        "unavailableWindows",
+        "preferredSessionMinutes",
+        "dailyGoalMinutes",
+        "examDates",
+        "focusSettings",
+        "progress",
+        "setupCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimetableTask": {
+      "title": "TimetableTask",
+      "description": "A scheduled, editable, or rescheduled study or break task on the student's suggested timetable.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "day": { "type": "string", "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "durationMinutes": { "type": "number" },
+        "kind": { "type": "string", "enum": ["study", "break", "revision"] },
+        "status": { "type": "string", "enum": ["planned", "completed", "missed", "rescheduled"] },
+        "isDifficultFocus": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "title",
+        "subject",
+        "day",
+        "startTime",
+        "durationMinutes",
+        "kind",
+        "status",
+        "isDifficultFocus",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyResult": {
+      "title": "StudyResult",
+      "description": "Saved Quiz Maker / Exam Prep, Flashcard Maker (with spaced repetition), or Summary Maker output.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolType": { "type": "string", "enum": ["quiz", "flashcards", "summary"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "basis": { "type": "string", "enum": ["provided_material", "general_topic"] },
+        "sourceSummary": { "type": "string", "maxLength": 240 },
+        "summaryFormat": { "type": "string", "enum": ["short", "detailed", "bullets", "simple", "exam", "key_terms", ""] },
+        "bodyText": { "type": "string", "maxLength": 60000 },
+        "keyTerms": { "type": "array" },
+        "quizConfig": { "type": "object" },
+        "quizItems": { "type": "array" },
+        "flashcards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "toolType",
+        "title",
+        "subject",
+        "basis",
+        "sourceSummary",
+        "summaryFormat",
+        "bodyText",
+        "keyTerms",
+        "quizConfig",
+        "quizItems",
+        "flashcards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KaizenState": {
+      "title": "KaizenState",
+      "description": "Current Kaizen daily micro-improvement plan and first-step breakdown.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "todayGoal": { "type": "string", "maxLength": 240 },
+        "bigTask": { "type": "string", "maxLength": 240 },
+        "firstTinyStep": { "type": "string", "maxLength": 240 },
+        "whatWorked": { "type": "string", "maxLength": 1000 },
+        "nextSmallChange": { "type": "string", "maxLength": 1000 },
+        "reflectionsCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "todayGoal", "bigTask", "firstTinyStep", "whatWorked", "nextSmallChange", "reflectionsCount", "updatedAt"]
+    },
+    "KaizenEntry": {
+      "title": "KaizenEntry",
+      "description": "Saved Kaizen reflection entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "todayGoal": { "type": "string", "maxLength": 240 },
+        "firstTinyStep": { "type": "string", "maxLength": 240 },
+        "whatWorked": { "type": "string", "maxLength": 1000 },
+        "nextSmallChange": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "todayGoal", "firstTinyStep", "whatWorked", "nextSmallChange", "createdAt"]
+    },
+    "FiveSState": {
+      "title": "FiveSState",
+      "description": "5S study-space organization checklist progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seiri": { "type": "boolean" },
+        "seiton": { "type": "boolean" },
+        "seiso": { "type": "boolean" },
+        "seiketsu": { "type": "boolean" },
+        "shitsuke": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "completedCycles": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "seiri", "seiton", "seiso", "seiketsu", "shitsuke", "notes", "completedCycles", "updatedAt"]
+    },
+    "KanbanCard": {
+      "title": "KanbanCard",
+      "description": "Task card on the student's To do / Doing / Done Kanban study board.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "column": { "type": "string", "enum": ["todo", "doing", "done"] },
+        "linkedTimetableTaskId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "title", "subject", "dueDate", "column", "linkedTimetableTaskId", "createdAt", "updatedAt"]
+    },
+    "FocusSession": {
+      "title": "FocusSession",
+      "description": "Recorded Focus Room session with duration, breaks, and optional comeback completion.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskTitle": { "type": "string", "maxLength": 180 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "plannedMinutes": { "type": "number" },
+        "actualMinutes": { "type": "number" },
+        "breakMinutes": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused", "break", "completed", "ended_early"] },
+        "returnReminderCount": { "type": "number" },
+        "comebackCompleted": { "type": "boolean" },
+        "comebackNote": { "type": "string", "maxLength": 400 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "taskTitle",
+        "subject",
+        "plannedMinutes",
+        "actualMinutes",
+        "breakMinutes",
+        "status",
+        "returnReminderCount",
+        "comebackCompleted",
+        "comebackNote",
+        "startedAt",
+        "updatedAt"
+      ]
+    },
+    "LearningSession": {
+      "title": "LearningSession",
+      "description": "Saved Learn with Pip conversation session.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "inputMode": { "type": "string", "enum": ["text", "notes", "photo", "voice"] },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "topic", "subject", "inputMode", "messages", "createdAt", "updatedAt"]
+    },
+    "DailyChallenge": {
+      "title": "DailyChallenge",
+      "description": "AI-generated daily micro-learning challenge personalized to the student's subjects or weak topics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "kind": { "type": "string", "enum": ["quiz", "recall", "concept"] },
+        "xpReward": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dateKey", "title", "subject", "topic", "description", "kind", "xpReward", "completed", "createdAt", "updatedAt"]
+    },
+    "StudentFeedback": {
+      "title": "StudentFeedback",
+      "description": "Genuine student user-testing feedback and usability evaluation saved by the student.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "easeOfUse": { "type": "number" },
+        "helpfulness": { "type": "number" },
+        "testedFeatures": { "type": "array" },
+        "whatWorked": { "type": "string", "maxLength": 800 },
+        "suggestions": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "rating", "easeOfUse", "helpfulness", "testedFeatures", "whatWorked", "suggestions", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile, subjects, timetable preferences, focus settings, and flight path progress."
+    },
+    "/users/{userId}/timetableTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TimetableTask" },
+      "description": "Editable timetable tasks for the student."
+    },
+    "/users/{userId}/studyResults/{resultId}": {
+      "schema": { "$ref": "#/entities/StudyResult" },
+      "description": "Saved quizzes, mock exams, flashcard decks, and summaries."
+    },
+    "/users/{userId}/methods/kaizen": {
+      "schema": { "$ref": "#/entities/KaizenState" },
+      "description": "Current Kaizen daily step and reflection state."
+    },
+    "/users/{userId}/methods/fiveS": {
+      "schema": { "$ref": "#/entities/FiveSState" },
+      "description": "5S study-space organization checklist state."
+    },
+    "/users/{userId}/kaizenEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/KaizenEntry" },
+      "description": "Saved Kaizen reflection log entries."
+    },
+    "/users/{userId}/kanbanTasks/{cardId}": {
+      "schema": { "$ref": "#/entities/KanbanCard" },
+      "description": "Kanban board cards for To do, Doing, and Done."
+    },
+    "/users/{userId}/focusSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FocusSession" },
+      "description": "Focus Room sessions and comeback tracking."
+    },
+    "/users/{userId}/learningSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LearningSession" },
+      "description": "Saved Learn with Pip conversations."
+    },
+    "/users/{userId}/dailyChallenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/DailyChallenge" },
+      "description": "Daily AI micro-learning challenges."
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/StudentFeedback" },
+      "description": "Student feedback and usability evaluation records."
+    }
+  }
+}

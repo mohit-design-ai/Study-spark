@@ -1,0 +1,6 @@
+{
+  "name": "Study Spark",
+  "description": "Personal study planner, AI Quiz Maker, Flashcard Maker, Summary Maker, Pip study companion, Japanese study methods, and calm Focus Room.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

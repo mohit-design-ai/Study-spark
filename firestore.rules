@@ -1,0 +1,480 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'educationTrack', 'intermediateYear', 'intermediateStream',
+          'customEducationType', 'customLevel', 'customCourseOrExam', 'subjects', 'difficultSubjects',
+          'availableWindows', 'unavailableWindows', 'preferredSessionMinutes', 'dailyGoalMinutes',
+          'examDates', 'focusSettings', 'progress', 'setupCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'educationTrack', 'intermediateYear', 'intermediateStream',
+          'customEducationType', 'customLevel', 'customCourseOrExam', 'subjects', 'difficultSubjects',
+          'availableWindows', 'unavailableWindows', 'preferredSessionMinutes', 'dailyGoalMinutes',
+          'examDates', 'focusSettings', 'progress', 'setupCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.educationTrack in ['intermediate', 'custom']
+        && data.intermediateYear in ['first_year', 'second_year', '']
+        && data.intermediateStream in ['MPC', 'BiPC', 'CEC', 'MEC', 'custom', '']
+        && data.customEducationType is string && data.customEducationType.size() <= 100
+        && data.customLevel is string && data.customLevel.size() <= 100
+        && data.customCourseOrExam is string && data.customCourseOrExam.size() <= 120
+        && isStringList(data.subjects, 20)
+        && isStringList(data.difficultSubjects, 20)
+        && isStringList(data.availableWindows, 10)
+        && isStringList(data.unavailableWindows, 10)
+        && data.preferredSessionMinutes is number && data.preferredSessionMinutes >= 10 && data.preferredSessionMinutes <= 180
+        && data.dailyGoalMinutes is number && data.dailyGoalMinutes >= 15 && data.dailyGoalMinutes <= 720
+        && data.examDates is list && data.examDates.size() <= 20
+        && (data.examDates.size() == 0 || data.examDates[0] is map)
+        && data.focusSettings is map
+        && data.focusSettings.keys().hasAll(['remindersEnabled', 'distractionCategories', 'focusMinutes', 'breakMinutes', 'welcomeBackEnabled'])
+        && data.focusSettings.keys().hasOnly(['remindersEnabled', 'distractionCategories', 'focusMinutes', 'breakMinutes', 'welcomeBackEnabled'])
+        && data.focusSettings.remindersEnabled is bool
+        && isStringList(data.focusSettings.distractionCategories, 10)
+        && data.focusSettings.focusMinutes is number && data.focusSettings.focusMinutes >= 1 && data.focusSettings.focusMinutes <= 180
+        && data.focusSettings.breakMinutes is number && data.focusSettings.breakMinutes >= 1 && data.focusSettings.breakMinutes <= 60
+        && data.focusSettings.welcomeBackEnabled is bool
+        && data.progress is map
+        && data.progress.keys().hasAll(['totalFocusMinutes', 'completedSessions', 'comebacksCompleted', 'waypointsUnlocked', 'streakDays', 'lastStudyDate'])
+        && data.progress.keys().hasOnly(['totalFocusMinutes', 'completedSessions', 'comebacksCompleted', 'waypointsUnlocked', 'streakDays', 'lastStudyDate'])
+        && data.progress.totalFocusMinutes is number && data.progress.totalFocusMinutes >= 0
+        && data.progress.completedSessions is number && data.progress.completedSessions >= 0
+        && data.progress.comebacksCompleted is number && data.progress.comebacksCompleted >= 0
+        && data.progress.waypointsUnlocked is number && data.progress.waypointsUnlocked >= 0
+        && data.progress.streakDays is number && data.progress.streakDays >= 0
+        && data.progress.lastStudyDate is string && data.progress.lastStudyDate.size() <= 30
+        && data.setupCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimetableTask(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'title', 'subject', 'day', 'startTime', 'durationMinutes', 'kind', 'status',
+          'isDifficultFocus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'title', 'subject', 'day', 'startTime', 'durationMinutes', 'kind', 'status',
+          'isDifficultFocus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        && data.startTime is string && data.startTime.size() >= 3 && data.startTime.size() <= 10
+        && data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 240
+        && data.kind in ['study', 'break', 'revision']
+        && data.status in ['planned', 'completed', 'missed', 'rescheduled']
+        && data.isDifficultFocus is bool
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyResult(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'toolType', 'title', 'subject', 'basis', 'sourceSummary',
+          'summaryFormat', 'bodyText', 'keyTerms', 'quizConfig', 'quizItems', 'flashcards',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'toolType', 'title', 'subject', 'basis', 'sourceSummary',
+          'summaryFormat', 'bodyText', 'keyTerms', 'quizConfig', 'quizItems', 'flashcards',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.toolType in ['quiz', 'flashcards', 'summary']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.basis in ['provided_material', 'general_topic']
+        && data.sourceSummary is string && data.sourceSummary.size() <= 240
+        && data.summaryFormat in ['short', 'detailed', 'bullets', 'simple', 'exam', 'key_terms', '']
+        && data.bodyText is string && data.bodyText.size() <= 60000
+        && data.keyTerms is list && data.keyTerms.size() <= 40
+        && (data.keyTerms.size() == 0 || data.keyTerms[0] is map)
+        && data.quizConfig is map
+        && data.quizConfig.keys().hasAll(['difficulty', 'questionType', 'totalQuestions', 'score', 'completed'])
+        && data.quizConfig.keys().hasOnly(['difficulty', 'questionType', 'totalQuestions', 'score', 'completed', 'examMode', 'timeLimitMinutes', 'timeSpentSeconds'])
+        && data.quizConfig.difficulty in ['easy', 'medium', 'hard', '']
+        && data.quizConfig.questionType in ['multiple_choice', 'short_answer', 'long_answer', 'mixed', '']
+        && data.quizConfig.totalQuestions is number && data.quizConfig.totalQuestions >= 0 && data.quizConfig.totalQuestions <= 30
+        && data.quizConfig.score is number && data.quizConfig.score >= 0 && data.quizConfig.score <= 30
+        && data.quizConfig.completed is bool
+        && (!('examMode' in data.quizConfig) || data.quizConfig.examMode is bool)
+        && (!('timeLimitMinutes' in data.quizConfig) || (data.quizConfig.timeLimitMinutes is number && data.quizConfig.timeLimitMinutes >= 0 && data.quizConfig.timeLimitMinutes <= 180))
+        && (!('timeSpentSeconds' in data.quizConfig) || (data.quizConfig.timeSpentSeconds is number && data.quizConfig.timeSpentSeconds >= 0 && data.quizConfig.timeSpentSeconds <= 14400))
+        && data.quizItems is list && data.quizItems.size() <= 30
+        && (data.quizItems.size() == 0 || data.quizItems[0] is map)
+        && data.flashcards is list && data.flashcards.size() <= 60
+        && (data.flashcards.size() == 0 || data.flashcards[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKaizenState(data, userId) {
+      return data.keys().hasAll(['uid', 'todayGoal', 'bigTask', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'reflectionsCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'todayGoal', 'bigTask', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'reflectionsCount', 'updatedAt'])
+        && data.uid == userId
+        && data.todayGoal is string && data.todayGoal.size() <= 240
+        && data.bigTask is string && data.bigTask.size() <= 240
+        && data.firstTinyStep is string && data.firstTinyStep.size() <= 240
+        && data.whatWorked is string && data.whatWorked.size() <= 1000
+        && data.nextSmallChange is string && data.nextSmallChange.size() <= 1000
+        && data.reflectionsCount is number && data.reflectionsCount >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKaizenEntry(data, userId) {
+      return data.keys().hasAll(['uid', 'todayGoal', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'todayGoal', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'createdAt'])
+        && data.uid == userId
+        && data.todayGoal is string && data.todayGoal.size() <= 240
+        && data.firstTinyStep is string && data.firstTinyStep.size() <= 240
+        && data.whatWorked is string && data.whatWorked.size() <= 1000
+        && data.nextSmallChange is string && data.nextSmallChange.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFiveSState(data, userId) {
+      return data.keys().hasAll(['uid', 'seiri', 'seiton', 'seiso', 'seiketsu', 'shitsuke', 'notes', 'completedCycles', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'seiri', 'seiton', 'seiso', 'seiketsu', 'shitsuke', 'notes', 'completedCycles', 'updatedAt'])
+        && data.uid == userId
+        && data.seiri is bool
+        && data.seiton is bool
+        && data.seiso is bool
+        && data.seiketsu is bool
+        && data.shitsuke is bool
+        && data.notes is string && data.notes.size() <= 600
+        && data.completedCycles is number && data.completedCycles >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKanbanCard(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'subject', 'dueDate', 'column', 'linkedTimetableTaskId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'subject', 'dueDate', 'column', 'linkedTimetableTaskId', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.dueDate is string && data.dueDate.size() <= 20
+        && data.column in ['todo', 'doing', 'done']
+        && data.linkedTimetableTaskId is string && data.linkedTimetableTaskId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFocusSession(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'taskTitle', 'subject', 'plannedMinutes', 'actualMinutes', 'breakMinutes',
+          'status', 'returnReminderCount', 'comebackCompleted', 'comebackNote', 'startedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'taskTitle', 'subject', 'plannedMinutes', 'actualMinutes', 'breakMinutes',
+          'status', 'returnReminderCount', 'comebackCompleted', 'comebackNote', 'startedAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 180
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.plannedMinutes is number && data.plannedMinutes >= 1 && data.plannedMinutes <= 240
+        && data.actualMinutes is number && data.actualMinutes >= 0 && data.actualMinutes <= 300
+        && data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 60
+        && data.status in ['active', 'paused', 'break', 'completed', 'ended_early']
+        && data.returnReminderCount is number && data.returnReminderCount >= 0 && data.returnReminderCount <= 50
+        && data.comebackCompleted is bool
+        && data.comebackNote is string && data.comebackNote.size() <= 400
+        && data.startedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningSession(data, userId) {
+      return data.keys().hasAll(['uid', 'topic', 'subject', 'inputMode', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'topic', 'subject', 'inputMode', 'messages', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200
+        && data.subject is string && data.subject.size() <= 80
+        && data.inputMode in ['text', 'notes', 'photo', 'voice']
+        && data.messages is list && data.messages.size() <= 50
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyChallenge(data, userId) {
+      return data.keys().hasAll(['uid', 'dateKey', 'title', 'subject', 'topic', 'description', 'kind', 'xpReward', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'title', 'subject', 'topic', 'description', 'kind', 'xpReward', 'completed', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.dateKey is string && data.dateKey.size() >= 4 && data.dateKey.size() <= 20
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.topic is string && data.topic.size() <= 120
+        && data.description is string && data.description.size() <= 400
+        && data.kind in ['quiz', 'recall', 'concept']
+        && data.xpReward is number && data.xpReward >= 5 && data.xpReward <= 100
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentFeedback(data, userId) {
+      return data.keys().hasAll(['uid', 'rating', 'easeOfUse', 'helpfulness', 'testedFeatures', 'whatWorked', 'suggestions', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'rating', 'easeOfUse', 'helpfulness', 'testedFeatures', 'whatWorked', 'suggestions', 'createdAt'])
+        && data.uid == userId
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.easeOfUse is number && data.easeOfUse >= 1 && data.easeOfUse <= 5
+        && data.helpfulness is number && data.helpfulness >= 1 && data.helpfulness <= 5
+        && isStringList(data.testedFeatures, 12)
+        && data.whatWorked is string && data.whatWorked.size() <= 800
+        && data.suggestions is string && data.suggestions.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'educationTrack', 'intermediateYear', 'intermediateStream',
+            'customEducationType', 'customLevel', 'customCourseOrExam', 'subjects', 'difficultSubjects',
+            'availableWindows', 'unavailableWindows', 'preferredSessionMinutes', 'dailyGoalMinutes',
+            'examDates', 'focusSettings', 'setupCompleted', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['focusSettings', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'updatedAt'])
+        );
+      allow delete: if isVerifiedOwner(userId);
+
+      match /timetableTasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(taskId)
+          && userExists(userId)
+          && isValidTimetableTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(taskId)
+          && userExists(userId)
+          && isValidTimetableTask(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['day', 'startTime', 'status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'day', 'startTime', 'durationMinutes', 'kind', 'status', 'isDifficultFocus', 'notes', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(taskId);
+      }
+
+      match /studyResults/{resultId} {
+        allow get: if isOwner(userId) && isValidId(resultId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(resultId)
+          && userExists(userId)
+          && isValidStudyResult(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(resultId)
+          && userExists(userId)
+          && isValidStudyResult(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().toolType == existing().toolType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['flashcards', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quizConfig', 'quizItems', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'bodyText', 'keyTerms', 'summaryFormat', 'basis', 'sourceSummary', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(resultId);
+      }
+
+      match /methods/kaizen {
+        allow get: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && userExists(userId)
+          && isValidKaizenState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && userExists(userId)
+          && isValidKaizenState(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'todayGoal', 'bigTask', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'reflectionsCount', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId);
+      }
+
+      match /methods/fiveS {
+        allow get: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && userExists(userId)
+          && isValidFiveSState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && userExists(userId)
+          && isValidFiveSState(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'seiri', 'seiton', 'seiso', 'seiketsu', 'shitsuke', 'notes', 'completedCycles', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId);
+      }
+
+      match /kaizenEntries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(entryId)
+          && userExists(userId)
+          && isValidKaizenEntry(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerifiedOwner(userId) && isValidId(entryId);
+      }
+
+      match /kanbanTasks/{cardId} {
+        allow get: if isOwner(userId) && isValidId(cardId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(cardId)
+          && userExists(userId)
+          && isValidKanbanCard(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(cardId)
+          && userExists(userId)
+          && isValidKanbanCard(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['column', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'dueDate', 'column', 'linkedTimetableTaskId', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(cardId);
+      }
+
+      match /focusSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(sessionId)
+          && userExists(userId)
+          && isValidFocusSession(incoming(), userId)
+          && incoming().startedAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(sessionId)
+          && userExists(userId)
+          && isValidFocusSession(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().startedAt == existing().startedAt
+          && incoming().updatedAt == request.time
+          && existing().status in ['active', 'paused', 'break']
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualMinutes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualMinutes', 'breakMinutes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['returnReminderCount', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['comebackCompleted', 'comebackNote', 'status', 'actualMinutes', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId);
+      }
+
+      match /learningSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(sessionId)
+          && userExists(userId)
+          && isValidLearningSession(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(sessionId)
+          && userExists(userId)
+          && isValidLearningSession(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'topic', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId);
+      }
+
+      match /dailyChallenges/{challengeId} {
+        allow get: if isOwner(userId) && isValidId(challengeId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(challengeId)
+          && userExists(userId)
+          && isValidDailyChallenge(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(challengeId)
+          && userExists(userId)
+          && isValidDailyChallenge(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(challengeId);
+      }
+
+      match /feedback/{feedbackId} {
+        allow get: if isOwner(userId) && isValidId(feedbackId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(feedbackId)
+          && userExists(userId)
+          && isValidStudentFeedback(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerifiedOwner(userId) && isValidId(feedbackId);
+      }
+    }
+  }
+}
