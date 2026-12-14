@@ -90,21 +90,60 @@ export interface FirestoreErrorInfo {
   };
 }
 
+const GUEST_UID_STORAGE_KEY = 'studySparkGuestUid';
+const GUEST_UID_REGEX = /^guest_[a-zA-Z0-9]{16,58}$/;
+
+export function getOrCreateGuestWorkspaceId(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const generateId = () => {
+    const bytes = new Uint8Array(24);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) {
+        bytes[i] = Math.floor(Math.random() * 256);
+      }
+    }
+    let suffix = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      suffix += alphabet[bytes[i] % alphabet.length];
+    }
+    return `guest_${suffix}`;
+  };
+
+  if (typeof window === 'undefined') {
+    return generateId();
+  }
+
+  try {
+    const existing = window.localStorage.getItem(GUEST_UID_STORAGE_KEY);
+    if (existing && GUEST_UID_REGEX.test(existing)) {
+      return existing;
+    }
+    const created = generateId();
+    window.localStorage.setItem(GUEST_UID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return generateId();
+  }
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
+  const activeUser = auth.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: activeUser?.uid ?? getOrCreateGuestWorkspaceId(),
+      email: activeUser?.email ?? null,
+      emailVerified: activeUser?.emailVerified ?? false,
+      isAnonymous: activeUser ? activeUser.isAnonymous : true,
+      tenantId: activeUser?.tenantId ?? null,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        activeUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],

@@ -9,6 +9,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isGuestWorkspaceId(userId) {
+      return userId is string
+        && userId.size() >= 22
+        && userId.size() <= 64
+        && userId.matches('^guest_[a-zA-Z0-9]{16,58}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -31,6 +38,19 @@ service cloud.firestore {
 
     function isVerifiedOwner(userId) {
       return isVerified() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function canReadWorkspace(userId) {
+      return isOwner(userId) || isGuestWorkspaceId(userId);
+    }
+
+    function canWriteWorkspace(userId) {
+      return isVerifiedOwner(userId) || isGuestWorkspaceId(userId);
+    }
+
+    function canListSubcollection(userId) {
+      return (isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId)
+        || (isGuestWorkspaceId(userId) && resource.data.uid == userId);
     }
 
     function userExists(userId) {
@@ -273,13 +293,13 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId);
+      allow get: if canReadWorkspace(userId);
       allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
-      allow create: if isVerifiedOwner(userId)
+      allow create: if canWriteWorkspace(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedOwner(userId)
+      allow update: if canWriteWorkspace(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -294,17 +314,17 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['focusSettings', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'updatedAt'])
         );
-      allow delete: if isVerifiedOwner(userId);
+      allow delete: if canWriteWorkspace(userId);
 
       match /timetableTasks/{taskId} {
-        allow get: if isOwner(userId) && isValidId(taskId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(taskId)
+        allow get: if canReadWorkspace(userId) && isValidId(taskId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(taskId)
           && userExists(userId)
           && isValidTimetableTask(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(taskId)
+        allow update: if canWriteWorkspace(userId) && isValidId(taskId)
           && userExists(userId)
           && isValidTimetableTask(incoming(), userId)
           && incoming().uid == existing().uid
@@ -315,18 +335,18 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['day', 'startTime', 'status', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'day', 'startTime', 'durationMinutes', 'kind', 'status', 'isDifficultFocus', 'notes', 'updatedAt'])
           );
-        allow delete: if isVerifiedOwner(userId) && isValidId(taskId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(taskId);
       }
 
       match /studyResults/{resultId} {
-        allow get: if isOwner(userId) && isValidId(resultId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(resultId)
+        allow get: if canReadWorkspace(userId) && isValidId(resultId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(resultId)
           && userExists(userId)
           && isValidStudyResult(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(resultId)
+        allow update: if canWriteWorkspace(userId) && isValidId(resultId)
           && userExists(userId)
           && isValidStudyResult(incoming(), userId)
           && incoming().uid == existing().uid
@@ -338,16 +358,16 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['quizConfig', 'quizItems', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'bodyText', 'keyTerms', 'summaryFormat', 'basis', 'sourceSummary', 'updatedAt'])
           );
-        allow delete: if isVerifiedOwner(userId) && isValidId(resultId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(resultId);
       }
 
       match /methods/kaizen {
-        allow get: if isOwner(userId);
-        allow create: if isVerifiedOwner(userId)
+        allow get: if canReadWorkspace(userId);
+        allow create: if canWriteWorkspace(userId)
           && userExists(userId)
           && isValidKaizenState(incoming(), userId)
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canWriteWorkspace(userId)
           && userExists(userId)
           && isValidKaizenState(incoming(), userId)
           && incoming().uid == existing().uid
@@ -355,16 +375,16 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'todayGoal', 'bigTask', 'firstTinyStep', 'whatWorked', 'nextSmallChange', 'reflectionsCount', 'updatedAt'
           ]);
-        allow delete: if isVerifiedOwner(userId);
+        allow delete: if canWriteWorkspace(userId);
       }
 
       match /methods/fiveS {
-        allow get: if isOwner(userId);
-        allow create: if isVerifiedOwner(userId)
+        allow get: if canReadWorkspace(userId);
+        allow create: if canWriteWorkspace(userId)
           && userExists(userId)
           && isValidFiveSState(incoming(), userId)
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canWriteWorkspace(userId)
           && userExists(userId)
           && isValidFiveSState(incoming(), userId)
           && incoming().uid == existing().uid
@@ -372,28 +392,28 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'seiri', 'seiton', 'seiso', 'seiketsu', 'shitsuke', 'notes', 'completedCycles', 'updatedAt'
           ]);
-        allow delete: if isVerifiedOwner(userId);
+        allow delete: if canWriteWorkspace(userId);
       }
 
       match /kaizenEntries/{entryId} {
-        allow get: if isOwner(userId) && isValidId(entryId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(entryId)
+        allow get: if canReadWorkspace(userId) && isValidId(entryId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(entryId)
           && userExists(userId)
           && isValidKaizenEntry(incoming(), userId)
           && incoming().createdAt == request.time;
-        allow delete: if isVerifiedOwner(userId) && isValidId(entryId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(entryId);
       }
 
       match /kanbanTasks/{cardId} {
-        allow get: if isOwner(userId) && isValidId(cardId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(cardId)
+        allow get: if canReadWorkspace(userId) && isValidId(cardId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(cardId)
           && userExists(userId)
           && isValidKanbanCard(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(cardId)
+        allow update: if canWriteWorkspace(userId) && isValidId(cardId)
           && userExists(userId)
           && isValidKanbanCard(incoming(), userId)
           && incoming().uid == existing().uid
@@ -403,18 +423,18 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['column', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'dueDate', 'column', 'linkedTimetableTaskId', 'updatedAt'])
           );
-        allow delete: if isVerifiedOwner(userId) && isValidId(cardId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(cardId);
       }
 
       match /focusSessions/{sessionId} {
-        allow get: if isOwner(userId) && isValidId(sessionId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(sessionId)
+        allow get: if canReadWorkspace(userId) && isValidId(sessionId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(sessionId)
           && userExists(userId)
           && isValidFocusSession(incoming(), userId)
           && incoming().startedAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(sessionId)
+        allow update: if canWriteWorkspace(userId) && isValidId(sessionId)
           && userExists(userId)
           && isValidFocusSession(incoming(), userId)
           && incoming().uid == existing().uid
@@ -427,53 +447,53 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['returnReminderCount', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['comebackCompleted', 'comebackNote', 'status', 'actualMinutes', 'updatedAt'])
           );
-        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(sessionId);
       }
 
       match /learningSessions/{sessionId} {
-        allow get: if isOwner(userId) && isValidId(sessionId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(sessionId)
+        allow get: if canReadWorkspace(userId) && isValidId(sessionId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(sessionId)
           && userExists(userId)
           && isValidLearningSession(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(sessionId)
+        allow update: if canWriteWorkspace(userId) && isValidId(sessionId)
           && userExists(userId)
           && isValidLearningSession(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'topic', 'updatedAt']);
-        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(sessionId);
       }
 
       match /dailyChallenges/{challengeId} {
-        allow get: if isOwner(userId) && isValidId(challengeId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(challengeId)
+        allow get: if canReadWorkspace(userId) && isValidId(challengeId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(challengeId)
           && userExists(userId)
           && isValidDailyChallenge(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedOwner(userId) && isValidId(challengeId)
+        allow update: if canWriteWorkspace(userId) && isValidId(challengeId)
           && userExists(userId)
           && isValidDailyChallenge(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']);
-        allow delete: if isVerifiedOwner(userId) && isValidId(challengeId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(challengeId);
       }
 
       match /feedback/{feedbackId} {
-        allow get: if isOwner(userId) && isValidId(feedbackId);
-        allow list: if isSignedIn() && resource.data.uid == request.auth.uid && request.auth.uid == userId;
-        allow create: if isVerifiedOwner(userId) && isValidId(feedbackId)
+        allow get: if canReadWorkspace(userId) && isValidId(feedbackId);
+        allow list: if canListSubcollection(userId);
+        allow create: if canWriteWorkspace(userId) && isValidId(feedbackId)
           && userExists(userId)
           && isValidStudentFeedback(incoming(), userId)
           && incoming().createdAt == request.time;
-        allow delete: if isVerifiedOwner(userId) && isValidId(feedbackId);
+        allow delete: if canWriteWorkspace(userId) && isValidId(feedbackId);
       }
     }
   }

@@ -14,10 +14,21 @@ interface Props {
   onSaveAndGenerate: (profile: UserProfile) => Promise<void>;
   onCancel?: () => void;
   onSignOut?: () => Promise<void>;
+  onOptionalSignIn?: () => Promise<void>;
+  isGoogleSignedIn?: boolean;
   saving: boolean;
 }
 
-export function StudentSetupPanel({ initialProfile, onSaveAndGenerate, onCancel, onSignOut, saving }: Props) {
+export function StudentSetupPanel({
+  initialProfile,
+  onSaveAndGenerate,
+  onCancel,
+  onSignOut,
+  onOptionalSignIn,
+  isGoogleSignedIn = false,
+  saving,
+}: Props) {
+  const [displayName, setDisplayName] = useState(initialProfile.displayName || 'Student');
   const [track, setTrack] = useState<EducationTrack>(initialProfile.educationTrack || 'intermediate');
   const [year, setYear] = useState<IntermediateYear>(initialProfile.intermediateYear || 'first_year');
   const [stream, setStream] = useState<IntermediateStream>(initialProfile.intermediateStream || 'MPC');
@@ -156,6 +167,7 @@ export function StudentSetupPanel({ initialProfile, onSaveAndGenerate, onCancel,
 
     const updated: UserProfile = {
       ...initialProfile,
+      displayName: displayName.trim().slice(0, 120) || 'Student',
       educationTrack: track,
       intermediateYear: track === 'intermediate' ? year || 'first_year' : '',
       intermediateStream: track === 'intermediate' ? stream || 'MPC' : '',
@@ -190,16 +202,24 @@ export function StudentSetupPanel({ initialProfile, onSaveAndGenerate, onCancel,
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {onSignOut && (
+          {isGoogleSignedIn && onSignOut ? (
             <button
               type="button"
               onClick={() => void onSignOut()}
               className="min-h-[40px] px-4 py-2 text-sm font-bold text-rose-200 border border-rose-400/50 bg-rose-950/50 rounded-xl inline-flex items-center gap-1.5 hover:bg-rose-900/60"
             >
               <LogOut className="w-4 h-4" />
-              Sign out
+              Disconnect Google
             </button>
-          )}
+          ) : onOptionalSignIn ? (
+            <button
+              type="button"
+              onClick={() => void onOptionalSignIn()}
+              className="min-h-[40px] px-4 py-2 text-xs font-bold text-[#36C5F0] border border-[#36C5F0]/40 bg-white/10 rounded-xl hover:bg-white/15"
+            >
+              Optional: Sync with Google
+            </button>
+          ) : null}
           {onCancel && (
             <button
               type="button"
@@ -212,8 +232,23 @@ export function StudentSetupPanel({ initialProfile, onSaveAndGenerate, onCancel,
         </div>
       </div>
 
-      {/* Step 1: Study Track — Light Blue Card */}
+      {/* Student Name + Study Track — Light Blue Card */}
       <section className="surface-blue rounded-3xl p-6 space-y-4">
+        <div>
+          <label className="block text-sm font-bold text-[#101B3D] dark:text-white mb-1.5" htmlFor="student-display-name">
+            Your name
+          </label>
+          <input
+            id="student-display-name"
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            maxLength={120}
+            placeholder="Student"
+            className="w-full sm:max-w-sm min-h-[44px] px-3.5 py-2 rounded-xl surface-input text-sm font-semibold text-[#101B3D] dark:text-white"
+          />
+        </div>
+
         <h3 className="text-base font-bold text-[#101B3D] dark:text-white">1. Choose your study track</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <button

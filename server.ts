@@ -43,9 +43,18 @@ function getFirebaseProjectId(): string {
 
 const FIREBASE_PROJECT_ID = getFirebaseProjectId();
 
-function validateBearerTokenFormat(authHeader: string | undefined): { valid: boolean; uid?: string; reason?: string } {
+const GUEST_WORKSPACE_REGEX = /^guest_[a-zA-Z0-9]{16,58}$/;
+
+function validateWorkspaceOrToken(
+  authHeader: string | undefined,
+  workspaceHeader: string | string[] | undefined
+): { valid: boolean; uid?: string; reason?: string } {
+  const rawWorkspace = Array.isArray(workspaceHeader) ? workspaceHeader[0] : workspaceHeader;
+  if (rawWorkspace && GUEST_WORKSPACE_REGEX.test(rawWorkspace.trim())) {
+    return { valid: true, uid: rawWorkspace.trim() };
+  }
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return { valid: false, reason: 'Missing authorization token. Please sign in with Google first.' };
+    return { valid: false, reason: 'Missing workspace or authorization token.' };
   }
   const token = authHeader.slice(7).trim();
   const parts = token.split('.');
@@ -59,7 +68,7 @@ function validateBearerTokenFormat(authHeader: string | undefined): { valid: boo
       return { valid: false, reason: 'Token project mismatch.' };
     }
     if (payload.exp && payload.exp * 1000 < Date.now() - 60_000) {
-      return { valid: false, reason: 'Your sign-in session expired. Please refresh or sign in again.' };
+      return { valid: false, reason: 'Your sign-in session expired. Please refresh.' };
     }
     if (!payload.sub) {
       return { valid: false, reason: 'Token missing user subject.' };
@@ -99,12 +108,23 @@ type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: str
 const app = express();
 app.use(express.json({ limit: '12mb' }));
 
+app.use('/api', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Workspace-Id');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
 app.use('/api/ai', (req, res, next) => {
-  const check = validateBearerTokenFormat(req.headers.authorization);
+  const check = validateWorkspaceOrToken(req.headers.authorization, req.headers['x-workspace-id']);
   if (!check.valid) {
     res.status(401).json({ error: check.reason || 'Unauthorized' });
     return;

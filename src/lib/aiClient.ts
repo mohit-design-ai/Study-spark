@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { auth, getOrCreateGuestWorkspaceId } from './firebase';
 import type {
   FlashcardItem,
   KeyTermItem,
@@ -15,17 +15,19 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 async function postAi<T>(endpoint: string, body: Record<string, unknown>): Promise<T> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in with Google to use Pip AI features.');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (user) {
+    const token = await user.getIdToken();
+    headers.Authorization = `Bearer ${token}`;
+  } else {
+    headers['X-Workspace-Id'] = getOrCreateGuestWorkspaceId();
   }
-  const token = await user.getIdToken();
   const url = API_BASE ? `${API_BASE}${endpoint}` : endpoint;
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    headers,
     body: JSON.stringify(body),
   });
 

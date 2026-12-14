@@ -22,9 +22,15 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Target,
 } from 'lucide-react';
-import { auth, ensureFirestoreOnline, signInWithGoogle, signOutUser, testConnection } from './lib/firebase';
+import {
+  auth,
+  ensureFirestoreOnline,
+  getOrCreateGuestWorkspaceId,
+  signInWithGoogle,
+  signOutUser,
+  testConnection,
+} from './lib/firebase';
 import {
   batchRescheduleTimetableTasks,
   createDailyChallenges,
@@ -91,21 +97,17 @@ import { StudyMethodsView } from './components/StudyMethodsView';
 import { FocusRoomView } from './components/FocusRoomView';
 import { ProgressAnalyticsView } from './components/ProgressAnalyticsView';
 import { AskPipDrawer } from './components/AskPipDrawer';
-import heroConstellationImg from './assets/images/hero_study_constellation_1796836518475.jpg';
 
 type MainView = 'home' | 'planner' | 'progress' | 'ai' | 'focus';
 
 const LANGUAGES: SupportedLanguage[] = ['English', 'Telugu', 'Hindi'];
-const HERO_CONSTELLATION_URL = heroConstellationImg;
 
 function StudySparkShell() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [authError, setAuthError] = useState('');
-  const [signingIn, setSigningIn] = useState(false);
+  const [guestUid] = useState<string>(() => getOrCreateGuestWorkspaceId());
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState('');
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -188,6 +190,8 @@ function StudySparkShell() {
   const [studentFeedback, setStudentFeedback] = useState<StudentFeedbackRecord[]>([]);
   const [preselectedFocusTask, setPreselectedFocusTask] = useState<TimetableTask | null>(null);
 
+  const activeUid = user?.uid || guestUid;
+
   useEffect(() => {
     void testConnection();
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -198,46 +202,58 @@ function StudySparkShell() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user) return;
-    void loadAllUserData(user);
-  }, [authReady, user?.uid]);
+    if (!authReady || !activeUid) return;
+    void loadAllUserData(activeUid, user);
+  }, [authReady, activeUid]);
 
-  const loadAllUserData = async (currentUser: User) => {
+  const loadAllUserData = async (uid: string, currentUser: User | null) => {
     setLoadingData(true);
     setDataError('');
     try {
       await ensureFirestoreOnline();
       let existing: UserProfile | null = null;
       try {
-        existing = await getUserProfile(currentUser.uid);
+        existing = await getUserProfile(uid);
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message : '';
         if (msg.includes('offline') || msg.includes('unavailable')) {
           await ensureFirestoreOnline();
           await new Promise((r) => setTimeout(r, 900));
-          existing = await getUserProfile(currentUser.uid);
+          existing = await getUserProfile(uid);
         } else {
           throw firstErr;
         }
       }
       if (!existing) {
-        const fresh = createDefaultProfile(
-          currentUser.uid,
-          currentUser.displayName || 'Student',
-          currentUser.photoURL || ''
-        );
+        const fresh: UserProfile = {
+          ...createDefaultProfile(
+            uid,
+            currentUser?.displayName || 'Student',
+            currentUser?.photoURL || ''
+          ),
+          setupCompleted: true,
+        };
         await createOrSaveUserProfile(fresh, true);
-        const persisted = (await getUserProfile(currentUser.uid)) || fresh;
+        const persisted = (await getUserProfile(uid)) || fresh;
+        const initialSchedule = generateSuggestedTimetable(persisted);
+        const savedTasks = await replaceTimetableTasks(uid, [], initialSchedule);
         setProfile(persisted);
+        setTimetableTasks(savedTasks);
+        setStudyResults([]);
+        setKanbanCards([]);
+        setFocusSessions([]);
+        setLearningSessions([]);
+        setDailyChallenges([]);
+        setStudentFeedback([]);
         setIsNewProfile(false);
-        setEditingSetup(true);
+        setEditingSetup(false);
         setSharedMaterial({
           subject: persisted.subjects[0] || 'General',
           topic: '',
           notes: '',
         });
         setKaizen({
-          uid: currentUser.uid,
+          uid,
           todayGoal: '',
           bigTask: '',
           firstTinyStep: '',
@@ -246,7 +262,7 @@ function StudySparkShell() {
           reflectionsCount: 0,
         });
         setFiveS({
-          uid: currentUser.uid,
+          uid,
           seiri: false,
           seiton: false,
           seiso: false,
@@ -261,7 +277,7 @@ function StudySparkShell() {
 
       setProfile(existing);
       setIsNewProfile(false);
-      setEditingSetup(!existing.setupCompleted);
+      setEditingSetup(false);
       setSharedMaterial((prev) => ({
         ...prev,
         subject: prev.subject === 'General' && existing?.subjects[0] ? existing.subjects[0] : prev.subject,
@@ -269,16 +285,16 @@ function StudySparkShell() {
 
       const [tt, results, kz, kzEntries, fsState, kb, fSessions, lSessions, dChallenges, fbList] =
         await Promise.all([
-          listTimetableTasks(currentUser.uid),
-          listStudyResults(currentUser.uid),
-          getKaizenState(currentUser.uid),
-          listKaizenEntries(currentUser.uid),
-          getFiveSState(currentUser.uid),
-          listKanbanCards(currentUser.uid),
-          listFocusSessions(currentUser.uid),
-          listLearningSessions(currentUser.uid),
-          listDailyChallenges(currentUser.uid),
-          listStudentFeedback(currentUser.uid),
+          listTimetableTasks(uid),
+          listStudyResults(uid),
+          getKaizenState(uid),
+          listKaizenEntries(uid),
+          getFiveSState(uid),
+          listKanbanCards(uid),
+          listFocusSessions(uid),
+          listLearningSessions(uid),
+          listDailyChallenges(uid),
+          listStudentFeedback(uid),
         ]);
 
       setTimetableTasks(tt);
@@ -304,14 +320,11 @@ function StudySparkShell() {
   };
 
   const handleSignIn = async () => {
-    setAuthError('');
-    setSigningIn(true);
+    setDataError('');
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
-    } finally {
-      setSigningIn(false);
+      setDataError(err instanceof Error ? err.message : 'Optional Google sign-in did not complete.');
     }
   };
 
@@ -344,7 +357,7 @@ function StudySparkShell() {
   };
 
   const awardMilestoneProgress = async () => {
-    if (!user || !profile) return;
+    if (!activeUid || !profile) return;
     const todayStr = new Date().toISOString().slice(0, 10);
     const prev = profile.progress;
     const nextProgress: StudyProgress = {
@@ -353,12 +366,12 @@ function StudySparkShell() {
       streakDays: prev.lastStudyDate === todayStr ? Math.max(1, prev.streakDays) : prev.streakDays + 1,
       lastStudyDate: todayStr,
     };
-    await saveStudyProgress(user.uid, nextProgress);
+    await saveStudyProgress(activeUid, nextProgress);
     setProfile((curr) => (curr ? { ...curr, progress: nextProgress } : curr));
   };
 
   const handleSaveSetupAndGenerate = async (nextProfile: UserProfile) => {
-    if (!user) return;
+    if (!activeUid) return;
     setSavingSetup(true);
     setDataError('');
     try {
@@ -367,7 +380,7 @@ function StudySparkShell() {
       setIsNewProfile(false);
       const generated = generateSuggestedTimetable(nextProfile);
       const savedTasks = await replaceTimetableTasks(
-        user.uid,
+        activeUid,
         timetableTasks.map((t) => t.id),
         generated
       );
@@ -383,13 +396,13 @@ function StudySparkShell() {
   };
 
   const handleRegenerateTimetable = async () => {
-    if (!user || !profile) return;
+    if (!activeUid || !profile) return;
     setSavingSetup(true);
     setDataError('');
     try {
       const generated = generateSuggestedTimetable(profile);
       const saved = await replaceTimetableTasks(
-        user.uid,
+        activeUid,
         timetableTasks.map((t) => t.id),
         generated
       );
@@ -451,166 +464,6 @@ function StudySparkShell() {
           </div>
           <p className="text-sm font-semibold text-[#314270] dark:text-[#9DB2E6]">Opening Study Spark...</p>
         </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-[#F1F3FA] dark:bg-[#0B1228] text-[#101B3D] dark:text-white flex flex-col justify-between safe-top safe-bottom transition-colors">
-        <header className="max-w-7xl w-full mx-auto px-6 py-5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#4263EB] to-[#8157F5] text-white flex items-center justify-center shadow-md">
-              <Sparkles className="w-5 h-5 text-[#36C5F0]" />
-            </div>
-            <span className="font-display text-xl font-extrabold tracking-tight text-[#101B3D] dark:text-white">
-              Study Spark
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              aria-label="Toggle color theme"
-              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-2xl surface-lavender text-[#101B3D] dark:text-white hover:scale-[1.03] transition-transform"
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FFAA55]" /> : <Moon className="w-4 h-4 text-[#4263EB]" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleSignIn}
-              disabled={signingIn}
-              className="min-h-[42px] px-5 py-2 rounded-2xl bg-gradient-to-r from-[#4263EB] to-[#8157F5] hover:opacity-95 text-white text-sm font-bold whitespace-nowrap shrink-0 shadow-md transition-all active:scale-[0.98]"
-            >
-              {signingIn ? 'Signing in...' : 'Sign in with Google'}
-            </button>
-          </div>
-        </header>
-
-        <main className="max-w-7xl w-full mx-auto px-6 py-6 sm:py-10 space-y-8">
-          {/* Vibrant Deep Royal Navy Hero Banner */}
-          <section className="surface-hero-navy rounded-[28px] p-7 sm:p-10 grid lg:grid-cols-12 gap-8 items-center overflow-hidden relative">
-            <div className="lg:col-span-7 space-y-5 relative z-10">
-              <p className="text-sm font-bold text-[#36C5F0] tracking-wide">
-                Learn Smarter. Improve Faster. Achieve More.
-              </p>
-              <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.08] text-balance">
-                AI study tutor, smart exam prep, and deep focus in one vivid workspace.
-              </h1>
-              <p className="text-base text-[#E2F1FF]/90 leading-relaxed max-w-xl">
-                Built for Intermediate and custom-track learners. Snap any textbook doubt, learn with Pip in English, Telugu, or Hindi, run timed mock exams, adapt your timetable, and keep momentum alive.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <button
-                  type="button"
-                  onClick={handleSignIn}
-                  disabled={signingIn}
-                  className="min-h-[50px] px-6 py-3 rounded-2xl bg-[#36C5F0] hover:bg-[#52D0F5] text-[#101B3D] text-sm font-extrabold inline-flex items-center gap-2 shadow-lg transition-all active:scale-[0.98]"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {signingIn ? 'Connecting your account...' : 'Continue with Google'}
-                </button>
-                <span className="text-xs font-medium text-[#CBD8FF]">
-                  Private Cloud Firestore sync across devices.
-                </span>
-              </div>
-              {authError && (
-                <p
-                  role="alert"
-                  className="text-xs text-rose-100 bg-rose-900/60 border border-rose-400/50 rounded-2xl p-3"
-                >
-                  {authError}
-                </p>
-              )}
-            </div>
-
-            {/* Right: Light Lavender Showcase + Hero Illustration */}
-            <div className="lg:col-span-5 space-y-4 relative z-10">
-              {!heroImgFailed && (
-                <img
-                  src={HERO_CONSTELLATION_URL}
-                  alt="Vibrant geometric notebooks and AI study constellation"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroImgFailed(true)}
-                  className="w-full h-44 object-cover rounded-2xl border border-white/15 shadow-lg"
-                />
-              )}
-              <div className="surface-lavender rounded-2xl p-5 text-[#101B3D] dark:text-white space-y-3">
-                <div className="flex items-center gap-4">
-                  <PipIllustration size="md" />
-                  <div>
-                    <p className="text-xs font-bold text-[#8157F5]">Meet Pip, your AI tutor</p>
-                    <h2 className="text-lg font-extrabold text-[#101B3D] dark:text-white">Camera, Voice &amp; Notes</h2>
-                  </div>
-                </div>
-                <div className="space-y-1.5 text-xs font-medium text-[#2A3968] dark:text-[#CBD8FF]">
-                  <p className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#16B887] shrink-0" />
-                    English, Telugu &amp; Hindi explanations + audio playback
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#4263EB] shrink-0" />
-                    Timed Mock Exams, rubric grading &amp; SM-2 flashcards
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#8157F5] shrink-0" />
-                    Auto-adjusting Timetable, Kanban, Kaizen &amp; Focus Room
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 4 Visually Distinct Pastel Platform Pillars */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              {
-                icon: Camera,
-                surface: 'surface-lavender',
-                well: 'bg-[#8157F5] text-white',
-                title: 'Multimodal AI Learning',
-                desc: 'Snap textbook photos, speak doubts aloud, or paste notes for clear step-by-step answers and audio summaries.',
-              },
-              {
-                icon: Target,
-                surface: 'surface-pink',
-                well: 'bg-[#E14A95] text-white',
-                title: 'Exam & Memory System',
-                desc: 'Run timed mock exams with rubric checklists, pinpoint weak concepts, and review cards due today.',
-              },
-              {
-                icon: Calendar,
-                surface: 'surface-blue',
-                well: 'bg-[#4263EB] text-white',
-                title: 'Adaptive Study Planner',
-                desc: 'Balance Intermediate MPC/BiPC/CEC/MEC or custom tracks with one-click missed task rescheduling.',
-              },
-              {
-                icon: Focus,
-                surface: 'surface-emerald',
-                well: 'bg-[#16B887] text-white',
-                title: 'Calm Focus Sanctuary',
-                desc: 'Focus Room timers with optional welcome-back comeback prompts, 5S desk resets, and Kanban workflows.',
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.title} className={`${item.surface} rounded-[22px] p-5 space-y-3 transition-transform hover:-translate-y-0.5`}>
-                  <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-sm ${item.well}`}>
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-extrabold text-[#101B3D] dark:text-white">{item.title}</h3>
-                  <p className="text-xs text-[#2E3F72] dark:text-[#CBD8FF] leading-relaxed">{item.desc}</p>
-                </div>
-              );
-            })}
-          </div>
-        </main>
-
-        <footer className="max-w-7xl w-full mx-auto px-6 py-5 text-xs font-medium text-[#516292] dark:text-[#9DB2E6] border-t border-[#4263EB]/12">
-          Study Spark · Learn Smarter. Improve Faster. Achieve More.
-        </footer>
       </div>
     );
   }
@@ -702,7 +555,7 @@ function StudySparkShell() {
             <span>{dataError}</span>
             <button
               type="button"
-              onClick={() => loadAllUserData(user)}
+              onClick={() => loadAllUserData(activeUid, user)}
               className="px-3.5 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-semibold"
             >
               Retry loading
@@ -720,18 +573,20 @@ function StudySparkShell() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => loadAllUserData(user)}
+                onClick={() => loadAllUserData(activeUid, user)}
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4263EB] text-white text-sm font-semibold"
               >
                 Retry connection
               </button>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-white/60 dark:bg-white/10 text-sm font-semibold text-[#101B3D] dark:text-white"
-              >
-                Sign out
-              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white/60 dark:bg-white/10 text-sm font-semibold text-[#101B3D] dark:text-white"
+                >
+                  Disconnect Google
+                </button>
+              )}
             </div>
           </div>
         ) : editingSetup ? (
@@ -741,6 +596,8 @@ function StudySparkShell() {
               onSaveAndGenerate={handleSaveSetupAndGenerate}
               onCancel={profile.setupCompleted ? () => setEditingSetup(false) : undefined}
               onSignOut={handleSignOut}
+              onOptionalSignIn={handleSignIn}
+              isGoogleSignedIn={Boolean(user)}
               saving={savingSetup}
             />
           </div>
@@ -755,7 +612,11 @@ function StudySparkShell() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#CBD8FF]">
                       <span className="font-semibold text-[#36C5F0]">{studentLevelLabel}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Signed in as {user.displayName || user.email}</span>
+                      <span>
+                        {user
+                          ? `Synced as ${user.displayName || user.email}`
+                          : 'Cloud Firestore Enabled · No Login Required'}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <button
                         type="button"
@@ -765,15 +626,19 @@ function StudySparkShell() {
                         <SlidersHorizontal className="w-3 h-3" />
                         Settings &amp; Profile
                       </button>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        onClick={handleSignOut}
-                        className="text-[#CBD8FF] hover:text-white inline-flex items-center gap-1 underline"
-                      >
-                        <LogOut className="w-3 h-3" />
-                        Sign out
-                      </button>
+                      {user && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={handleSignOut}
+                            className="text-[#CBD8FF] hover:text-white inline-flex items-center gap-1 underline"
+                          >
+                            <LogOut className="w-3 h-3" />
+                            Disconnect Google
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
@@ -1219,7 +1084,8 @@ function StudySparkShell() {
 
                 {/* Data & Privacy clarity */}
                 <p className="text-xs text-[#425284] dark:text-[#9DB2E6] px-1">
-                  Data &amp; privacy: Your timetable, Study Tools results, feedback logs, study methods, and focus sessions are stored privately under your Google account in Cloud Firestore. Only material you explicitly submit is sent to AI.
+                  Data &amp; privacy: Your timetable, Study Tools results, feedback logs, study methods, and focus sessions are saved in Cloud Firestore{' '}
+                  {user ? 'under your connected Google account' : 'for your instant workspace with no sign-in required'}. Only material you explicitly submit is sent to AI.
                 </p>
               </div>
             )}
@@ -1281,12 +1147,12 @@ function StudySparkShell() {
                     onOpenSetup={() => setEditingSetup(true)}
                     onRegenerate={handleRegenerateTimetable}
                     onCreateTask={async (task) => {
-                      const created = await createTimetableTask(user.uid, task);
+                      const created = await createTimetableTask(activeUid, task);
                       setTimetableTasks((prev) => [...prev, created]);
                     }}
                     onUpdateTask={async (taskId, patch) => {
                       const existingTask = timetableTasks.find((t) => t.id === taskId);
-                      await updateTimetableTask(user.uid, taskId, patch);
+                      await updateTimetableTask(activeUid, taskId, patch);
                       setTimetableTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t)));
                       if (
                         existingTask &&
@@ -1298,7 +1164,7 @@ function StudySparkShell() {
                       }
                     }}
                     onBatchReschedule={async (updates) => {
-                      await batchRescheduleTimetableTasks(user.uid, updates);
+                      await batchRescheduleTimetableTasks(activeUid, updates);
                       const updateMap = new Map(updates.map((u) => [u.id, u]));
                       setTimetableTasks((prev) =>
                         prev.map((t) => {
@@ -1310,7 +1176,7 @@ function StudySparkShell() {
                       );
                     }}
                     onDeleteTask={async (taskId) => {
-                      await deleteTimetableTask(user.uid, taskId);
+                      await deleteTimetableTask(activeUid, taskId);
                       setTimetableTasks((prev) => prev.filter((t) => t.id !== taskId));
                     }}
                     onStartFocusTask={(task) => {
@@ -1333,12 +1199,12 @@ function StudySparkShell() {
                     onCompleteKaizenStep={async () => {}}
                     onSaveFiveS={async () => {}}
                     onCreateKanban={async (card) => {
-                      const created = await createKanbanCard(user.uid, card);
+                      const created = await createKanbanCard(activeUid, card);
                       setKanbanCards((prev) => [created, ...prev]);
                     }}
                     onUpdateKanban={async (cardId, patch) => {
                       const prevCard = kanbanCards.find((c) => c.id === cardId);
-                      await updateKanbanCard(user.uid, cardId, patch);
+                      await updateKanbanCard(activeUid, cardId, patch);
                       setKanbanCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, ...patch } : c)));
                       if (
                         prevCard &&
@@ -1348,7 +1214,7 @@ function StudySparkShell() {
                       ) {
                         const linked = timetableTasks.find((t) => t.id === prevCard.linkedTimetableTaskId);
                         if (linked && linked.status !== 'completed') {
-                          await updateTimetableTask(user.uid, linked.id, { status: 'completed' });
+                          await updateTimetableTask(activeUid, linked.id, { status: 'completed' });
                           setTimetableTasks((prev) =>
                             prev.map((t) => (t.id === linked.id ? { ...t, status: 'completed' } : t))
                           );
@@ -1357,7 +1223,7 @@ function StudySparkShell() {
                       }
                     }}
                     onDeleteKanban={async (cardId) => {
-                      await deleteKanbanCard(user.uid, cardId);
+                      await deleteKanbanCard(activeUid, cardId);
                       setKanbanCards((prev) => prev.filter((c) => c.id !== cardId));
                     }}
                   />
@@ -1383,7 +1249,7 @@ function StudySparkShell() {
                   await saveKaizenState(nextState);
                   setKaizen(nextState);
                   if (addEntry) {
-                    const created = await createKaizenEntry(user.uid, addEntry);
+                    const created = await createKaizenEntry(activeUid, addEntry);
                     setKaizenEntries((prev) => [created, ...prev]);
                   }
                 }}
@@ -1400,7 +1266,7 @@ function StudySparkShell() {
                 onUpdateKanban={async () => {}}
                 onDeleteKanban={async () => {}}
                 onSubmitFeedback={async (fb) => {
-                  const created = await createStudentFeedback(user.uid, fb);
+                  const created = await createStudentFeedback(activeUid, fb);
                   setStudentFeedback((prev) => [created, ...prev]);
                 }}
                 onPracticeWeakTopic={(subj, topic) => {
@@ -1469,10 +1335,10 @@ function StudySparkShell() {
                     sharedMaterial={sharedMaterial}
                     onUpdateSharedMaterial={setSharedMaterial}
                     onSaveSession={async (session, isNew) => {
-                      await saveLearningSession(user.uid, session, isNew);
+                      await saveLearningSession(activeUid, session, isNew);
                       setLearningSessions((prev) => {
                         const exists = prev.some((s) => s.id === session.id);
-                        const full: LearningSession = { ...session, uid: user.uid };
+                        const full: LearningSession = { ...session, uid: activeUid };
                         return exists ? prev.map((s) => (s.id === session.id ? full : s)) : [full, ...prev];
                       });
                     }}
@@ -1492,27 +1358,27 @@ function StudySparkShell() {
                     sharedMaterial={sharedMaterial}
                     onUpdateSharedMaterial={setSharedMaterial}
                     onCreateResult={async (res) => {
-                      const created = await createStudyResult(user.uid, res);
+                      const created = await createStudyResult(activeUid, res);
                       setStudyResults((prev) => [created, ...prev]);
                       return created;
                     }}
                     onUpdateResult={async (resultId, patch) => {
-                      await updateStudyResult(user.uid, resultId, patch);
+                      await updateStudyResult(activeUid, resultId, patch);
                       setStudyResults((prev) =>
                         prev.map((r) => (r.id === resultId ? { ...r, ...patch } : r))
                       );
                     }}
                     onDeleteResult={async (resultId) => {
-                      await deleteStudyResult(user.uid, resultId);
+                      await deleteStudyResult(activeUid, resultId);
                       setStudyResults((prev) => prev.filter((r) => r.id !== resultId));
                     }}
                     onCreateDailyChallenges={async (items) => {
-                      const created = await createDailyChallenges(user.uid, items);
+                      const created = await createDailyChallenges(activeUid, items);
                       setDailyChallenges((prev) => [...created, ...prev]);
                       return created;
                     }}
                     onToggleDailyChallenge={async (challengeId, completed) => {
-                      await toggleDailyChallengeComplete(user.uid, challengeId, completed);
+                      await toggleDailyChallengeComplete(activeUid, challengeId, completed);
                       setDailyChallenges((prev) =>
                         prev.map((c) => (c.id === challengeId ? { ...c, completed } : c))
                       );
@@ -1542,22 +1408,22 @@ function StudySparkShell() {
                   setFiveS(nextState);
                 }}
                 onSaveSettings={async (settings: FocusSettings) => {
-                  await saveFocusSettings(user.uid, settings);
+                  await saveFocusSettings(activeUid, settings);
                   setProfile((prev) => (prev ? { ...prev, focusSettings: settings } : prev));
                 }}
                 onCreateFocusSession={async (session) => {
-                  const created = await createFocusSession(user.uid, session);
+                  const created = await createFocusSession(activeUid, session);
                   setFocusSessions((prev) => [created, ...prev]);
                   return created;
                 }}
                 onUpdateFocusSession={async (sessionId, patch) => {
-                  await updateFocusSession(user.uid, sessionId, patch);
+                  await updateFocusSession(activeUid, sessionId, patch);
                   setFocusSessions((prev) =>
                     prev.map((s) => (s.id === sessionId ? { ...s, ...patch } : s))
                   );
                 }}
                 onRecordProgress={async (nextProgress: StudyProgress) => {
-                  await saveStudyProgress(user.uid, nextProgress);
+                  await saveStudyProgress(activeUid, nextProgress);
                   setProfile((prev) => (prev ? { ...prev, progress: nextProgress } : prev));
                 }}
               />
